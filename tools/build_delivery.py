@@ -12,6 +12,26 @@ p.set_defaults(production=config.get('production',False));args=p.parse_args()
 origin=args.origin.rstrip('/');u=urlparse(origin)
 if u.scheme!='https' or not u.hostname or u.path or u.query or u.fragment: p.error('--origin must be an HTTPS origin')
 if args.production and u.hostname.endswith('pages.dev'):p.error('Production requires the purchased domain')
+# One Google tag loader, two destinations; never collect preview-host traffic.
+def add_google_tags(html):
+ if not args.production:return html
+ snippet = """<!-- Google tag: GA4 + Google Ads -->
+<script>
+(function () {
+  if (window.location.hostname !== 'www.tangerine2.tw') return;
+  window.dataLayer = window.dataLayer || [];
+  window.gtag = window.gtag || function () { window.dataLayer.push(arguments); };
+  gtag('js', new Date());
+  gtag('config', 'G-5RDDX1PXST');
+  gtag('config', 'AW-18507949343');
+  var tag = document.createElement('script');
+  tag.async = true;
+  tag.src = 'https://www.googletagmanager.com/gtag/js?id=G-5RDDX1PXST';
+  document.head.appendChild(tag);
+})();
+</script>
+"""
+ return html.replace('<meta charset="utf-8">','<meta charset="utf-8">'+snippet,1)
 dst=ROOT/'delivery-dist';dst.mkdir(exist_ok=True)
 for name in ['assets','brand-assets','v2','a','c','compare','previews','oranges']:
  if (ROOT/name).exists():shutil.copytree(ROOT/name,dst/name,dirs_exist_ok=True,copy_function=shutil.copyfile)
@@ -26,14 +46,14 @@ s=s.replace('</head>',head+'</head>')
 # C remains an unindexed review alias; the production root alone becomes indexable.
 (dst/'v2/c/index.html').write_text(s)
 if args.production:s=s.replace('content="noindex,nofollow"','content="index,follow,max-image-preview:large"')
-(dst/'index.html').write_text(s)
+(dst/'index.html').write_text(add_google_tags(s))
 # Independent orange brand page, using its own canonical and metadata.
 orange=(ROOT/'oranges/index.html').read_text()
 orange_entity={'@context':'https://schema.org','@type':'WebPage','@id':origin+'/oranges/#webpage','url':origin+'/oranges/','name':'橘二代｜苗栗大湖茂谷柑・年節禮盒與品牌故事','inLanguage':'zh-Hant','about':{'@type':'Brand','name':'橘二代','logo':origin+'/oranges/assets/logo-320.webp'}}
 orange_head=f'''<link rel="canonical" href="{origin}/oranges/"><meta property="og:type" content="website"><meta property="og:locale" content="zh_TW"><meta property="og:title" content="橘二代｜一盒橘子，一份好心意"><meta property="og:description" content="認識苗栗大湖茂谷柑與手作木盒故事，查看年節禮盒預訂、運費及出貨須知。"><meta property="og:url" content="{origin}/oranges/"><meta property="og:image" content="{origin}/oranges/assets/hero-1280.webp"><meta name="twitter:card" content="summary_large_image"><script type="application/ld+json">{json.dumps(orange_entity,ensure_ascii=False)}</script>'''
 orange=orange.replace('</head>',orange_head+'</head>')
 if args.production:orange=orange.replace('content="noindex,nofollow"','content="index,follow,max-image-preview:large"')
-(dst/'oranges/index.html').write_text(orange)
+(dst/'oranges/index.html').write_text(add_google_tags(orange))
 (dst/'robots.txt').write_text('User-agent: *\nAllow: /\n'+(f'\nSitemap: {origin}/sitemap.xml\n' if args.production else '# Preview: pages carry noindex until domain launch.\n'))
 urls=f'<url><loc>{origin}/</loc></url><url><loc>{origin}/oranges/</loc></url>' if args.production else '<!-- Preview: no indexable URLs. Populated by the production build. -->'
 (dst/'sitemap.xml').write_text('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+urls+'</urlset>')
